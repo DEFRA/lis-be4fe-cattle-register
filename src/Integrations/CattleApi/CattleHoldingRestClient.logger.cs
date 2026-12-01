@@ -16,4 +16,10 @@ public partial class CattleHoldingRestClient
 
     [LoggerMessage(LogLevel.Warning, "The cattle API could not be reached. Action: {Action}")]
     partial void LogCattleApiUnreachable(string action, Exception exception);
+
+    [LoggerMessage(LogLevel.Information, "The cattle API accepted the registration bundle. BundleId: {BundleId}, ClientReference: {ClientReference}, Animals: {AnimalCount}")]
+    partial void LogRegistrationBundleAccepted(Guid bundleId, string clientReference, int animalCount);
+
+    [LoggerMessage(LogLevel.Warning, "The cattle API rejected the registration bundle. ClientReference: {ClientReference}")]
+    partial void LogRegistrationBundleRejected(string clientReference, Exception exception);
 }

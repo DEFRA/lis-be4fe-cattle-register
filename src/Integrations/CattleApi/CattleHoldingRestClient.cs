@@ -8,20 +8,21 @@ using System.Net;
 using System.Text.Json;
 using Defra.Livestock.Be4Fe.CattleApi.Dto;
 using Defra.Livestock.Be4Fe.Models.Lookups.Models;
+using Defra.Livestock.Be4Fe.Models.Submission;
 using Defra.Livestock.Sdk.Api.Strategies.Abstractions.Exceptions;
 using Defra.Livestock.Sdk.Api.Strategies.Abstractions.Operations;
 using Defra.Livestock.Sdk.Api.Strategies.Abstractions.Operations.Http.Rest;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Passes cattle-on-holding queries through to the cattle API using the strategies SDK REST strategy. The API key travels as <c>x-api-key</c>; the
+/// Passes cattle-on-holding queries and registration bundles through to the cattle API using the strategies SDK REST strategy. The API key travels as <c>x-api-key</c>; the
 /// correlation header is added by header propagation on the SDK's HTTP client.
 /// </summary>
 public sealed partial class CattleHoldingRestClient(
     IRestStrategyFactory<CattleHoldingRestClient> strategyFactory,
     CattleApiOptions options,
     ILogger<CattleHoldingRestClient> logger)
-    : ICattleHoldingClient
+    : ICattleHoldingClient, ICattleRegistrationClient
 {
     public const string ApiKeyHeaderName = "x-api-key";
 
@@ -63,6 +64,38 @@ public sealed partial class CattleHoldingRestClient(
         catch (RestResponseException ex) when (IsBadRequest(ex))
         {
             throw new ArgumentException($"The cattle API rejected CPH '{segments}'.", nameof(cph), ex);
+        }
+    }
+
+    public async Task<Guid> SubmitRegistrationBundleAsync(RegistrationBundleRequest bundle, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(bundle);
+
+        try
+        {
+            var accepted = await ExecuteAsync(
+                "Submit registration bundle",
+                strategy => strategy
+                    .WithPost()
+                    .WithResourceUrl($"{ApiVersion}/registrations")
+                    .WithPayload(bundle)
+                    .Execute<CattleApiRegistrationAccepted>(),
+                cancellationToken);
+
+            LogRegistrationBundleAccepted(accepted.Id, bundle.ClientReference, bundle.Animals.Count);
+
+            return accepted.Id;
+        }
+        catch (RestResponseException ex) when (IsBadRequest(ex))
+        {
+            LogRegistrationBundleRejected(bundle.ClientReference, ex);
+            throw new ArgumentException($"The cattle API rejected registration bundle '{bundle.ClientReference}'.", nameof(bundle), ex);
+        }
+        catch (RestResponseException ex) when (HasStatus(ex, HttpStatusCode.ServiceUnavailable))
+        {
+            // The cattle API answers 503 when it cannot queue the bundle; the caller can try again.
+            LogCattleApiUnreachable("Submit registration bundle", ex);
+            throw new ServiceUnavailableException("The cattle API is temporarily unavailable, try again later.", ex);
         }
     }
 
