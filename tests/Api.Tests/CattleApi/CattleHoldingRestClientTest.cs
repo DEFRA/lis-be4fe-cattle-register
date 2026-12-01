@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using Defra.Livestock.Be4Fe.CattleApi;
 using Defra.Livestock.Be4Fe.Models.Lookups.Models;
+using Defra.Livestock.Be4Fe.Models.Submission;
 using Defra.Livestock.Sdk.Api.Strategies.Abstractions.Exceptions;
 using Defra.Livestock.Sdk.Api.Strategies.Abstractions.Operations.Http.Rest.Client;
 using Defra.Livestock.Sdk.Api.Strategies.Operations;
@@ -206,6 +207,81 @@ public sealed class CattleHoldingRestClientTest
         await Should.ThrowAsync<RestResponseException>(
             () => client.SearchCattleAsync("22/001/0001", new CattleSearchQuery(), TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public async Task SubmitRegistrationBundleShouldPostTheBundleAsCamelCaseJsonAndReturnTheAcceptedId()
+    {
+        var id = Guid.NewGuid();
+        handler.RespondWith(HttpStatusCode.OK, $$"""{"id":"{{id}}","clientReference":"ABC-DEF-GHJ","status":"accepted"}""");
+        var client = CreateClient(apiKey: "test-key");
+
+        var result = await client.SubmitRegistrationBundleAsync(CreateBundle(), TestContext.Current.CancellationToken);
+
+        result.ShouldBe(id);
+        var request = handler.Requests.ShouldHaveSingleItem();
+        request.Method.ShouldBe(HttpMethod.Post);
+        request.RequestUri!.ToString().ShouldBe("http://cattle-api.test/v1/registrations");
+        request.Headers.GetValues(CattleHoldingRestClient.ApiKeyHeaderName).ShouldBe(["test-key"]);
+        var body = handler.RequestBodies.ShouldHaveSingleItem();
+        body.ShouldNotBeNull();
+        body.ShouldContain("\"clientReference\":\"ABC-DEF-GHJ\"");
+        body.ShouldContain("\"cph\":\"22/001/0001\"");
+        body.ShouldContain("\"earTag\":\"UK200000000001\"");
+        body.ShouldContain("\"dateOfBirth\":\"2024-03-01\"");
+    }
+
+    [Fact]
+    public async Task SubmitRegistrationBundleShouldThrowArgumentExceptionWhenTheCattleApiRejectsTheBundle()
+    {
+        handler.RespondWith(HttpStatusCode.BadRequest, """{"title":"One or more validation errors occurred.","status":400}""");
+        var client = CreateClient();
+
+        await Should.ThrowAsync<ArgumentException>(
+            () => client.SubmitRegistrationBundleAsync(CreateBundle(), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SubmitRegistrationBundleShouldThrowServiceUnavailableWhenTheCattleApiAnswers503()
+    {
+        handler.RespondWith(HttpStatusCode.ServiceUnavailable, """{"title":"Service Unavailable","status":503}""");
+        var client = CreateClient();
+
+        await Should.ThrowAsync<ServiceUnavailableException>(
+            () => client.SubmitRegistrationBundleAsync(CreateBundle(), TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [SuppressMessage(
+        "Usage",
+        "xUnit1045:Avoid using TheoryData type arguments that are not serializable",
+        Justification = "Exception instances cannot be natively serialized by xUnit but are required for this test state.")]
+    [MemberData(nameof(TransportFailures))]
+    public async Task SubmitRegistrationBundleShouldThrowServiceUnavailableWhenTheCattleApiCannotBeReached(Exception failure)
+    {
+        handler.FailWith(failure);
+        var client = CreateClient();
+
+        await Should.ThrowAsync<ServiceUnavailableException>(
+            () => client.SubmitRegistrationBundleAsync(CreateBundle(), TestContext.Current.CancellationToken));
+    }
+
+    private static RegistrationBundleRequest CreateBundle() => new()
+    {
+        ClientReference = "ABC-DEF-GHJ",
+        Holding = new HoldingRequest { Cph = "22/001/0001" },
+        SubmittedBy = "system",
+        Animals =
+        [
+            new AnimalRegistrationRequest
+            {
+                EarTag = "UK200000000001",
+                DateOfBirth = new DateOnly(2024, 3, 1),
+                Sex = "Female",
+                Breed = "AA",
+                Dam = new DamRegistrationRequest { Type = "Natural", GeneticDamEarTag = "UK100000000001", SurrogateDamEarTag = string.Empty },
+            },
+        ],
+    };
 
     private CattleHoldingRestClient CreateClient(string baseUrl = "http://cattle-api.test/", string? apiKey = "key")
     {
