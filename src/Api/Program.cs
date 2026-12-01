@@ -167,6 +167,7 @@ public class Program
                 return Task.CompletedTask;
             });
             options.AddApiKeySecurity();
+            options.AddCorrelationIdHeader();
         });
     }
 
