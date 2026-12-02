@@ -265,6 +265,57 @@ public sealed class CattleHoldingRestClientTest
             () => client.SubmitRegistrationBundleAsync(CreateBundle(), TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task GetUnallocatedEarTagsShouldRequestTheNewTagsOnTheHolding()
+    {
+        handler.RespondWith(HttpStatusCode.OK, """[{"tag":"UK123456700001","status":"NEW"},{"tag":null,"status":"NEW"},{"tag":"UK123456700002","status":"NEW"}]""");
+        var client = CreateClient(apiKey: "test-key");
+
+        var tags = await client.GetUnallocatedEarTagsAsync("22/001/0001", TestContext.Current.CancellationToken);
+
+        tags.ShouldBe(["UK123456700001", "UK123456700002"]);
+        var request = handler.Requests.ShouldHaveSingleItem();
+        request.Method.ShouldBe(HttpMethod.Get);
+        request.RequestUri!.ToString().ShouldBe("http://cattle-api.test/v1/holdings/22/001/0001/ear-tags?status=NEW");
+        request.Headers.GetValues(CattleHoldingRestClient.ApiKeyHeaderName).ShouldBe(["test-key"]);
+    }
+
+    [Fact]
+    public async Task GetUnallocatedEarTagsShouldReturnNoTagsWhenTheHoldingHasNone()
+    {
+        handler.RespondWith(HttpStatusCode.OK, "[]");
+        var client = CreateClient();
+
+        var tags = await client.GetUnallocatedEarTagsAsync("22/001/0001", TestContext.Current.CancellationToken);
+
+        tags.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, typeof(ArgumentException))]
+    [InlineData(HttpStatusCode.ServiceUnavailable, typeof(ServiceUnavailableException))]
+    [InlineData(HttpStatusCode.NotFound, typeof(RestResponseException))]
+    [InlineData(HttpStatusCode.Unauthorized, typeof(RestResponseException))]
+    public async Task GetUnallocatedEarTagsShouldTranslateFailures(HttpStatusCode statusCode, Type expected)
+    {
+        handler.RespondWith(statusCode, $$"""{"status":{{(int)statusCode}}}""");
+        var client = CreateClient();
+
+        await Should.ThrowAsync(
+            () => client.GetUnallocatedEarTagsAsync("22/001/0001", TestContext.Current.CancellationToken),
+            expected);
+    }
+
+    [Fact]
+    public async Task GetUnallocatedEarTagsShouldThrowServiceUnavailableWhenTheCattleApiCannotBeReached()
+    {
+        handler.FailWith(new HttpRequestException("Connection refused (cattle-api.test:80)"));
+        var client = CreateClient();
+
+        await Should.ThrowAsync<ServiceUnavailableException>(
+            () => client.GetUnallocatedEarTagsAsync("22/001/0001", TestContext.Current.CancellationToken));
+    }
+
     private static RegistrationBundleRequest CreateBundle() => new()
     {
         ClientReference = "ABC-DEF-GHJ",

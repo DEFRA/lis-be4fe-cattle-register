@@ -15,14 +15,14 @@ using Defra.Livestock.Sdk.Api.Strategies.Abstractions.Operations.Http.Rest;
 using Microsoft.Extensions.Logging;
 
 /// <summary>
-/// Passes cattle-on-holding queries and registration bundles through to the cattle API using the strategies SDK REST strategy. The API key travels as <c>x-api-key</c>; the
+/// Passes cattle-on-holding queries, ear tag queries and registration bundles through to the cattle API using the strategies SDK REST strategy. The API key travels as <c>x-api-key</c>; the
 /// correlation header is added by header propagation on the SDK's HTTP client.
 /// </summary>
 public sealed partial class CattleHoldingRestClient(
     IRestStrategyFactory<CattleHoldingRestClient> strategyFactory,
     CattleApiOptions options,
     ILogger<CattleHoldingRestClient> logger)
-    : ICattleHoldingClient, ICattleRegistrationClient
+    : ICattleHoldingClient, ICattleEarTagClient, ICattleRegistrationClient
 {
     public const string ApiKeyHeaderName = "x-api-key";
 
@@ -30,6 +30,9 @@ public sealed partial class CattleHoldingRestClient(
 
     // The cattle API serves every endpoint under a URL-segment version.
     private const string ApiVersion = "v1";
+
+    // The status of a tag that has been issued but is not on an animal, cancelled or dead.
+    private const string UnallocatedStatus = "NEW";
 
     // The cattle API emits camelCase; the SDK's default is snake_case.
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
@@ -64,6 +67,39 @@ public sealed partial class CattleHoldingRestClient(
         catch (RestResponseException ex) when (IsBadRequest(ex))
         {
             throw new ArgumentException($"The cattle API rejected CPH '{segments}'.", nameof(cph), ex);
+        }
+    }
+
+    public async Task<IReadOnlyCollection<string>> GetUnallocatedEarTagsAsync(string cph, CancellationToken cancellationToken = default)
+    {
+        const string action = "Get unallocated ear tags for holding";
+
+        var segments = CphSegments.Parse(cph);
+
+        try
+        {
+            // The cattle API answers an unknown holding with an empty list, so a 404 is a fault and is left to propagate.
+            var earTags = await ExecuteAsync(
+                action,
+                strategy => strategy
+                    .WithResourceUrl($"{ApiVersion}/holdings/{segments.ToRoute()}/ear-tags")
+                    .WithQueryParameter(() => true, "status", UnallocatedStatus)
+                    .ExecuteAndTransform<List<CattleApiEarTag>, IReadOnlyCollection<string>>(
+                        list => list.Select(earTag => earTag.Tag).OfType<string>().Where(tag => !string.IsNullOrWhiteSpace(tag)).ToList()),
+                cancellationToken);
+
+            LogRetrievedUnallocatedEarTags(earTags.Count, segments.ToString());
+
+            return earTags;
+        }
+        catch (RestResponseException ex) when (IsBadRequest(ex))
+        {
+            throw new ArgumentException($"The cattle API rejected the ear tag request for CPH '{segments}'.", nameof(cph), ex);
+        }
+        catch (RestResponseException ex) when (HasStatus(ex, HttpStatusCode.ServiceUnavailable))
+        {
+            LogCattleApiUnreachable(action, ex);
+            throw new ServiceUnavailableException("The cattle API is temporarily unavailable, try again later.", ex);
         }
     }
 

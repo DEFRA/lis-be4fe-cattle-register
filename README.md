@@ -25,8 +25,8 @@ hub (front-office or back-office) → lis-apps-cattle-register → this API → 
   authorisation policy, so another scheme can be added to that policy later. Every `/submission` and `/data` request also
   needs an `x-cdp-request-id` header (see [Correlation ID](#correlation-id)).
 - Downstream calls: `lis-api-cattle`, through the client in `src/Integrations/CattleApi`, for the animal lookup, the dam and
-  sire lists and the transfer of submitted registrations (`POST v1/registrations`). The unallocated eartags are not built
-  yet. This API does not send or check an AWS STS service token.
+  sire lists, the unallocated eartags (`GET v1/holdings/{cph}/ear-tags?status=NEW`) and the transfer of submitted
+  registrations (`POST v1/registrations`). This API does not send or check an AWS STS service token.
 - Data store: MongoDB (database `lis-be4fe-cattle-register`) holds submissions in the `submissions` collection. Each one has a GUID as its
   document id, which stays internal, and a hash id (`XXX-XXX-XXX`, Crockford base32) that is the only id the API uses.
 
@@ -51,7 +51,7 @@ Paths under `/submission` and `/data` need the `x-api-key` and `x-cdp-request-id
 | `GET /scalar/v1` | Interactive Scalar API reference |
 | `/submission/{county}/{parish}/{holding}/...` | The BFF framework submission endpoints, from the [`Defra.Livestock.Sdk.Submissions`](https://github.com/DEFRA/lis-sdk-nuget-submissions#endpoints) package |
 | `GET /data/{county}/{parish}/{holding}/animals/{animalId}` | The animal on the holding whose eartag matches `animalId`, from the cattle API. `404` if the holding is unknown or no animal on it has that eartag |
-| `GET /data/{county}/{parish}/{holding}/ear-tags/unallocated?submission-id=` | Eartags issued to the holding that are not yet on an animal. With `submission-id`, tags its animals already use are left out. `400` if the submission is for another CPH, `404` if it is unknown. Until the cattle API endpoint exists the tags come from `UnallocatedEarTag__Data` (see [Configuration](#configuration)) |
+| `GET /data/{county}/{parish}/{holding}/ear-tags/unallocated?submission-id=` | Eartags issued to the holding that are not yet on an animal. With `submission-id`, tags its animals already use are left out. `400` if the submission is for another CPH, `404` if it is unknown. The tags are the ones the cattle API reports as `NEW`; an unknown holding has none |
 | `GET /data/{county}/{parish}/{holding}/ear-tags/dams` | Female animals on the holding, with breed and date of birth, from the cattle API |
 | `GET /data/{county}/{parish}/{holding}/ear-tags/sires` | Male animals on the holding, with breed and date of birth, from the cattle API. Sires from off the holding are not included |
 
@@ -168,12 +168,11 @@ the CDP portal for every deployed environment.
 | `ASPNETCORE_URLS` | Address and port to bind. The container sets `http://+:8085` | no | .NET default |
 | `Mongo__DatabaseUri` | MongoDB connection string. CDP replaces the placeholder with the platform's AWS-authenticated URI | yes | `mongodb://set-automatically-when-deployed/admin?authSource=$external&authMechanism=MONGODB-AWS` (`mongodb://127.0.0.1:27017` in Development) |
 | `Mongo__DatabaseName` | MongoDB database name | yes | `lis-be4fe-cattle-register` |
-| `CattleApi__BaseUrl` | Base URL of `lis-api-cattle`. CDP sets it per environment | for the animal, dam and sire lookups and for submitting | empty (`http://localhost:5019` in Development) |
-| `CattleApi__ApiKey` | Secret. Key sent to `lis-api-cattle` as `x-api-key`. Must match one of that API's `ApiKeyAuthentication__Keys__N` | for the animal, dam and sire lookups and for submitting | empty |
+| `CattleApi__BaseUrl` | Base URL of `lis-api-cattle`. CDP sets it per environment | for the animal, dam, sire and eartag lookups and for submitting | empty (`http://localhost:5019` in Development) |
+| `CattleApi__ApiKey` | Secret. Key sent to `lis-api-cattle` as `x-api-key`. Must match one of that API's `ApiKeyAuthentication__Keys__N` | for the animal, dam, sire and eartag lookups and for submitting | empty |
 | `ApiKeyAuthentication__Keys__0` | Secret. Key callers must send as `x-api-key`. Must equal `CATTLE_REGISTER_API_KEY` in `lis-apps-cattle-register` | yes | none |
 | `ApiKeyAuthentication__Keys__1` | Secret. Optional second key, so a key can be rotated without downtime | no | none |
 | `ApiKeyAuthentication__HeaderName` | Header that carries the key | no | `x-api-key` |
-| `UnallocatedEarTag__Data` | Stand-in for the unallocated eartags until the cattle API endpoint exists: base64-encoded JSON array of `{ "cph": "12/345/6789", "tag": "UK..." }` | no | empty (no tags returned) |
 | `TraceHeader` | Header copied from the request to downstream calls | no | `x-cdp-request-id` |
 | `AllowedHosts` | ASP.NET allowed hosts | no | `*` |
 | `Serilog__MinimumLevel__Default` | Log level | no | `Information` |

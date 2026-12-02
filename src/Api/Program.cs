@@ -120,17 +120,16 @@ public class Program
         services.AddHttpClient<IRestHttpClient, RestHttpClient>().AddHeaderPropagation();
         services.AddRestStrategyFactory<CattleHoldingRestClient>();
         services.AddScoped<ICattleHoldingClient, CattleHoldingRestClient>();
+        services.AddScoped<ICattleEarTagClient, CattleHoldingRestClient>();
         services.AddScoped<ICattleRegistrationClient, CattleHoldingRestClient>();
 
         // BFF framework submissions, transferred to the cattle API's registrations endpoint.
         services.AddSubmissions();
         services.AddScoped<ISubmissionTransfer, SubmissionTransfer>();
 
-        // Reference data for the UI. Dams and sires come from the cattle-on-holding search; the cattle API endpoint for
-        // unallocated eartags is not defined yet, so its source is a stand-in that always answers 503 until it is built.
-        services.AddOptions<UnallocatedEarTagOptions>()
-            .Bind(configuration.GetSection(UnallocatedEarTagOptions.SectionName));
-        services.AddSingleton<IUnallocatedEarTagSource, NotConfiguredUnallocatedEarTagSource>();
+        // Reference data for the UI, all from the cattle API: dams and sires from the cattle-on-holding search,
+        // unallocated eartags from the holding's ear tags.
+        services.AddScoped<IUnallocatedEarTagSource, CattleApiUnallocatedEarTagSource>();
         services.AddScoped<IDataService, DataService>();
     }
 
