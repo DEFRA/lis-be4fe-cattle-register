@@ -17,10 +17,9 @@ environments, deployments, logs and metrics.
 hub (front-office or back-office) → lis-apps-cattle-register → this API → lis-api-cattle → KRDS and CADS
 ```
 
-- Callers: intended for `lis-apps-cattle-register` only, which does not call it yet. This is an internal CDP
-  service with no sign-in of its own.
+- Callers: `lis-apps-cattle-register` only. This is an internal CDP service with no sign-in of its own.
 - Authentication: every `/submission` and `/data` endpoint needs an `x-api-key` header that matches one of the keys in
-  `ApiKeyAuthentication__Keys__N`, or it returns `401`. The spoke is expected to send its key as `CATTLE_REGISTER_API_KEY`.
+  `ApiKeyAuthentication__Keys__N`, or it returns `401`. The spoke holds its key in `CATTLE_REGISTER_API_KEY`.
   `/health`, the OpenAPI document and Scalar are anonymous. The endpoints use the `ServiceToService`
   authorisation policy, so another scheme can be added to that policy later. Every `/submission` and `/data` request also
   needs an `x-cdp-request-id` header (see [Correlation ID](#correlation-id)).
@@ -60,7 +59,8 @@ The `/data` endpoints return `400` for an invalid CPH and `503` when the cattle 
 The `/submission` endpoints, their storage in the MongoDB `submissions` collection and the cleanup of old submissions
 come from [`Defra.Livestock.Sdk.Submissions`](https://github.com/DEFRA/lis-sdk-nuget-submissions); this service supplies the
 Mongo database, the service-to-service authorization and the transfer. `SubmissionTransfer` maps a submitted
-submission to a registration bundle and posts it to the cattle API's `v1/registrations` endpoint. If the cattle API
+submission to a registration bundle and posts it to the cattle API's `v1/registrations` endpoint. The surrogate dam's
+eartag is sent only when the animal's `damType` is `surrogate`; otherwise it is `null`. If the cattle API
 rejects the bundle the request returns `400`; if it is unavailable it returns `503` and the submission stays a draft,
 so it can be submitted again.
 
@@ -113,9 +113,8 @@ cd lis-dev
 docker compose up -d
 ```
 
-In compose this API is the `lis-be4fe-cattle-register` service, built from this repo and published on port 8085. That
-service does not yet set `CattleApi__BaseUrl`, `CattleApi__ApiKey` or `ApiKeyAuthentication__Keys__0`, so until it does
-only `/health` works there: `/submission` requests are rejected with `401`.
+In compose this API is the `lis-be4fe-cattle-register` service. It runs the published image, not this repo's code, and
+is published on port 8089. Set `LIS_BE4FE_CATTLE_REGISTER_VERSION` to run a version other than `latest`.
 
 To work on this API with the rest of the stack still in Docker, stop its container and run it on the host on the same
 port:
@@ -125,7 +124,7 @@ cd lis-dev
 docker compose stop lis-be4fe-cattle-register
 
 cd be4fe/cattle-register
-ASPNETCORE_URLS=http://localhost:8085 \
+ASPNETCORE_URLS=http://localhost:8089 \
 Mongo__DatabaseUri=mongodb://127.0.0.1:27017/ \
 CattleApi__BaseUrl=http://localhost:8091 \
 CattleApi__ApiKey=local-dev-cattle-api-key \
@@ -182,7 +181,7 @@ the CDP portal for every deployed environment.
 With no inbound key configured, the API starts and answers `/health` but rejects every `/submission` and `/data` request. With no
 `CattleApi__BaseUrl` or `CattleApi__ApiKey`, it also starts, as those are only checked when the cattle API is called.
 On CDP, logs go to the console in Elastic Common Schema format. Request paths are logged as the route template
-(for example `/submission/{submissionId}/{animalId}/{section}`), never the raw path, because the path can carry identifiers. The
+(for example `/submission/{county}/{parish}/{holding}/{submissionId}/{animalId}`), never the raw path, because the path can carry identifiers. The
 sources that log raw URLs (ASP.NET Core hosting, `HttpClient` and the SDK REST client) are held at `Warning`
 whatever the configuration says.
 
