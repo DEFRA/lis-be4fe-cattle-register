@@ -10,11 +10,13 @@ internal static class DamRegistrationRequestExtensions
 {
     internal static DamRegistrationRequest DamFromSubmissionTransferRequest(this AnimalResponse animal)
     {
+        var type = animal.Data.GetDataItemValue(RegisterDataItemKeys.DamType) ?? string.Empty;
+
         return new DamRegistrationRequest
         {
-            Type = animal.Data.GetDataItemValue(RegisterDataItemKeys.DamType) ?? string.Empty,
+            Type = type,
             GeneticDamEarTag = animal.Data.GetDataItemValue(RegisterDataItemKeys.GeneticDamEarTagNumber) ?? string.Empty,
-            SurrogateDamEarTag = animal.Data.GetDataItemValue(RegisterDataItemKeys.SurrogateDamEarTagNumber) ?? string.Empty,
+            SurrogateDamEarTag = type == "surrogate" ? animal.Data.GetDataItemValue(RegisterDataItemKeys.SurrogateDamEarTagNumber) : null,
         };
     }
 }

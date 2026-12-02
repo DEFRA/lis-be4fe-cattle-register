@@ -22,5 +22,5 @@ public class DamRegistrationRequest
     /// <summary>
     /// Gets or sets the ear tag of the surrogate dam.
     /// </summary>
-    public required string SurrogateDamEarTag { get; set; }
+    public required string? SurrogateDamEarTag { get; set; }
 }

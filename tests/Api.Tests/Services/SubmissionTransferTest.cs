@@ -34,7 +34,7 @@ public sealed class SubmissionTransferTest
         animal.Breed.ShouldBe("AA");
         animal.Dam.Type.ShouldBe("Natural");
         animal.Dam.GeneticDamEarTag.ShouldBe("UK100000000001");
-        animal.Dam.SurrogateDamEarTag.ShouldBe(string.Empty);
+        animal.Dam.SurrogateDamEarTag.ShouldBeNull();
         animal.Sire.ShouldNotBeNull();
         animal.Sire.EarTag.ShouldBe("UK100000000002");
         animal.Sire.Name.ShouldBe("Big Bull");
