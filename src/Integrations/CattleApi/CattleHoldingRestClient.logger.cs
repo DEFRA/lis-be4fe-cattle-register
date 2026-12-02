@@ -11,6 +11,9 @@ public partial class CattleHoldingRestClient
     [LoggerMessage(LogLevel.Information, "Retrieved {Count} cattle from the cattle API. Cph: {Cph}, Filtered: {Filtered}")]
     partial void LogRetrievedCattleForHolding(int count, string cph, bool filtered);
 
+    [LoggerMessage(LogLevel.Information, "Retrieved {Count} unallocated ear tags from the cattle API. Cph: {Cph}")]
+    partial void LogRetrievedUnallocatedEarTags(int count, string cph);
+
     [LoggerMessage(LogLevel.Warning, "The cattle API does not know the holding. Cph: {Cph}")]
     partial void LogHoldingNotFound(string cph);
 

@@ -14,8 +14,7 @@ public interface IUnallocatedEarTagSource
 {
     /// <param name="cph">The CPH, already normalised to 12/345/6789.</param>
     /// <param name="cancellationToken">The caller's cancellation token.</param>
-    /// <exception cref="HoldingNotFoundException">The cattle API does not know the holding.</exception>
     /// <exception cref="ServiceUnavailableException">The cattle API cannot be reached.</exception>
-    /// <returns>The unallocated eartags on the holding.</returns>
+    /// <returns>The unallocated eartags on the holding; empty when it has none or is unknown.</returns>
     Task<IReadOnlyCollection<UnallocatedEarTag>> GetUnallocatedEarTagAsync(string cph, CancellationToken cancellationToken = default);
 }
