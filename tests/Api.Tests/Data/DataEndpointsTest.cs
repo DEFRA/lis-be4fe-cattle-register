@@ -10,6 +10,7 @@ using System.Text.Json;
 using Defra.Livestock.Be4Fe.Api.Authentication;
 using Defra.Livestock.Be4Fe.Api.Middleware.Headers;
 using Defra.Livestock.Be4Fe.Api.Services;
+using Defra.Livestock.Be4Fe.Api.Tests.Authentication;
 using Defra.Livestock.Be4Fe.CattleApi;
 using Defra.Livestock.Be4Fe.Models.Data;
 using Defra.Livestock.Be4Fe.Models.Lookups.Models;
@@ -41,7 +42,7 @@ public sealed class DataEndpointsTest : IAsyncDisposable
 
     public DataEndpointsTest()
     {
-        client = factory.CreateAuthenticatedClient();
+        client = factory.CreateAuthenticatedClient(TestUserToken.Create());
     }
 
     public async ValueTask DisposeAsync()
@@ -89,6 +90,53 @@ public sealed class DataEndpointsTest : IAsyncDisposable
     }
 
     [Fact]
+    public async Task UnallocatedShouldPassTheUserKeyFromTheTokenToTheSubmissionService()
+    {
+        factory.Submissions.Add(Draft("ABC-DEF-GHJ", Cph, "UK123456700001"));
+
+        await GetJsonAsync(UnallocatedUrl + "?submission-id=ABC-DEF-GHJ");
+
+        factory.Submissions.Requests.ShouldHaveSingleItem().UserKey.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task UnallocatedShouldPassADifferentUserKeyForADifferentSubject()
+    {
+        factory.Submissions.Add(Draft("ABC-DEF-GHJ", Cph, "UK123456700001"));
+        using var otherClient = factory.CreateAuthenticatedClient(TestUserToken.Create("user-2"));
+
+        await GetJsonAsync(UnallocatedUrl + "?submission-id=ABC-DEF-GHJ");
+        using var otherResponse = await otherClient.GetAsync(UnallocatedUrl + "?submission-id=ABC-DEF-GHJ", TestContext.Current.CancellationToken);
+
+        otherResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        factory.Submissions.Requests.Count.ShouldBe(2);
+        factory.Submissions.Requests[0].UserKey.ShouldNotBe(factory.Submissions.Requests[1].UserKey);
+    }
+
+    [Fact]
+    public async Task UnallocatedShouldReturn401WhenASubmissionIsGivenWithoutTheToken()
+    {
+        using var noTokenClient = factory.CreateAuthenticatedClient(userToken: null);
+
+        var response = await noTokenClient.GetAsync(UnallocatedUrl + "?submission-id=ABC-DEF-GHJ", TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        factory.Submissions.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task UnallocatedShouldNotNeedTheTokenWithoutASubmission()
+    {
+        factory.Unallocated.Eartags = Tags("UK123456700001");
+        using var noTokenClient = factory.CreateAuthenticatedClient(userToken: null);
+
+        var response = await noTokenClient.GetAsync(UnallocatedUrl, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        factory.Submissions.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task UnallocatedShouldLookUpTheSubmissionWithinTheCphFromTheRoute()
     {
         factory.Submissions.Add(Draft("ABC-DEF-GHJ", "98/765/4321", "UK123456700001"));
@@ -96,7 +144,9 @@ public sealed class DataEndpointsTest : IAsyncDisposable
         var response = await client.GetAsync(UnallocatedUrl + "?submission-id=ABC-DEF-GHJ", TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        factory.Submissions.Requests.ShouldHaveSingleItem().ShouldBe((Cph, "ABC-DEF-GHJ"));
+        var request = factory.Submissions.Requests.ShouldHaveSingleItem();
+        request.Cph.ShouldBe(Cph);
+        request.SubmissionId.ShouldBe("ABC-DEF-GHJ");
         factory.Unallocated.RequestedCphs.ShouldBeEmpty();
     }
 
@@ -297,11 +347,16 @@ public sealed class DataEndpointsTest : IAsyncDisposable
 
         public StubSubmissionService Submissions { get; } = new();
 
-        public HttpClient CreateAuthenticatedClient()
+        public HttpClient CreateAuthenticatedClient(string? userToken)
         {
             var client = CreateClient();
             client.DefaultRequestHeaders.Add(RequestHeaderNames.ApiKey, ApiKey);
             client.DefaultRequestHeaders.Add(RequestHeaderNames.CorrelationId, "corr-data-test");
+            if (userToken is not null)
+            {
+                client.DefaultRequestHeaders.Add(HubTokenUserKey.HeaderName, userToken);
+            }
+
             return client;
         }
 
@@ -374,13 +429,13 @@ public sealed class DataEndpointsTest : IAsyncDisposable
     {
         private readonly List<(string Cph, SubmissionResponse Submission)> submissions = [];
 
-        public List<(string Cph, string SubmissionId)> Requests { get; } = [];
+        public List<(string Cph, string UserKey, string SubmissionId)> Requests { get; } = [];
 
         public void Add((string Cph, SubmissionResponse Submission) submission) => submissions.Add(submission);
 
-        public Task<SubmissionResponse> GetSubmissionAsync(string cph, string submissionId, CancellationToken cancellationToken = default)
+        public Task<SubmissionResponse> GetSubmissionAsync(string cph, string userKey, string submissionId, CancellationToken cancellationToken = default)
         {
-            Requests.Add((cph, submissionId));
+            Requests.Add((cph, userKey, submissionId));
 
             var match = submissions.FirstOrDefault(s =>
                 s.Cph == cph && string.Equals(s.Submission.SubmissionId, submissionId, StringComparison.OrdinalIgnoreCase));
@@ -390,25 +445,31 @@ public sealed class DataEndpointsTest : IAsyncDisposable
                 : Task.FromResult(match.Submission);
         }
 
-        public Task<SubmissionListResponse> ListAsync(string cph, CancellationToken cancellationToken = default) =>
+        public Task<SubmissionListResponse> ListAsync(string cph, string userKey, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<SubmissionResponse> StartAsync(string cph, CancellationToken cancellationToken = default) =>
+        public Task<SubmissionResponse> StartAsync(string cph, string userKey, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<SubmissionResponse> StartAsync(string cph, string? key, CancellationToken cancellationToken) =>
+        public Task<SubmissionResponse> StartAsync(string cph, string userKey, string? key, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<AnimalResponse> GetAnimalAsync(string cph, string submissionId, string animalId, CancellationToken cancellationToken = default) =>
+        public Task<AnimalResponse> GetAnimalAsync(string cph, string userKey, string submissionId, string animalId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task UpsertAnimalAsync(string cph, string submissionId, string animalId, AnimalRequest request, CancellationToken cancellationToken = default) =>
+        public Task UpsertAnimalAsync(string cph, string userKey, string submissionId, string animalId, AnimalRequest request, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task DeleteAnimalAsync(string cph, string submissionId, string animalId, CancellationToken cancellationToken = default) =>
+        public Task DeleteAnimalAsync(string cph, string userKey, string submissionId, string animalId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task SubmitAsync(string cph, string submissionId, CancellationToken cancellationToken = default) =>
+        public Task SubmitAsync(string cph, string userKey, string submissionId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task DeleteSubmissionAsync(string cph, string userKey, string submissionId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task UpsertPropertiesAsync(string cph, string userKey, string submissionId, SubmissionPropertiesRequest request, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 }

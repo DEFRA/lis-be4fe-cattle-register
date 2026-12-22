@@ -4,9 +4,11 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Endpoints.Data;
 
+using Defra.Livestock.Be4Fe.Api.Authentication;
 using Defra.Livestock.Be4Fe.Api.Services;
 using Defra.Livestock.Be4Fe.Models.Data;
 using Defra.Livestock.Be4Fe.Models.Route;
+using Defra.Livestock.Sdk.Submissions.Services;
 using Microsoft.AspNetCore.Mvc;
 
 /// <summary>
@@ -49,12 +51,21 @@ public static class DataEarTagEndpoints
     private static async Task<IResult> GetUnallocatedEarTags(
         [AsParameters] CphRoute cph,
         [FromQuery(Name = "submission-id")] string? submissionId,
+        HttpContext httpContext,
         IDataService dataService,
         CancellationToken cancellationToken)
     {
+        // The submission belongs to a user, so naming one needs the hub token; without a submission no token is needed.
+        string? userKey = null;
+        if (!string.IsNullOrWhiteSpace(submissionId) && !HubTokenUserKey.TryRead(httpContext, out userKey))
+        {
+            return AuthenticationExtensions.UserTokenRequired();
+        }
+
         return TypedResults.Ok(await dataService.GetUnallocatedEarTagsAsync(
             cph.ToString(),
             submissionId,
+            userKey,
             cancellationToken));
     }
 

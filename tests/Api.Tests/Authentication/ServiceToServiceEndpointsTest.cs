@@ -5,8 +5,10 @@
 namespace Defra.Livestock.Be4Fe.Api.Tests.Authentication;
 
 using System.Net;
+using System.Text.Json;
 using Defra.Livestock.Be4Fe.Api.Authentication;
 using Defra.Livestock.Be4Fe.Api.Middleware.Headers;
+using Defra.Livestock.Sdk.Submissions.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;
@@ -57,6 +59,31 @@ public sealed class ServiceToServiceEndpointsTest : IClassFixture<ServiceToServi
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
+    [Fact]
+    public async Task SubmissionRequestWithTheKeyButNoUserTokenShouldBeRejected()
+    {
+        var response = await CreateKeyedClient().GetAsync("/submission/12/345/6789/start", TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        body.RootElement.GetProperty("title").GetString().ShouldBe("Unauthorized");
+        body.RootElement.GetProperty("type").GetString().ShouldBe("https://httpstatuses.com/401");
+        body.RootElement.GetProperty("status").GetInt32().ShouldBe(401);
+    }
+
+    [Fact]
+    public async Task SubmissionRequestWithAnUnreadableUserTokenShouldBeRejectedWithoutEchoingIt()
+    {
+        var client = CreateKeyedClient();
+        client.DefaultRequestHeaders.Add(HubTokenUserKey.HeaderName, "not-a-token");
+
+        var response = await client.GetAsync("/submission/12/345/6789/start", TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldNotContain("not-a-token");
+    }
+
     [Theory]
     [InlineData("/health")]
     [InlineData("/openapi/v1.json")]
@@ -72,6 +99,13 @@ public sealed class ServiceToServiceEndpointsTest : IClassFixture<ServiceToServi
     {
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add(RequestHeaderNames.CorrelationId, "corr-auth-test");
+        return client;
+    }
+
+    private HttpClient CreateKeyedClient()
+    {
+        var client = CreateCorrelatedClient();
+        client.DefaultRequestHeaders.Add(RequestHeaderNames.ApiKey, TestAuthentication.ApiKey);
         return client;
     }
 

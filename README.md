@@ -22,7 +22,9 @@ hub (front-office or back-office) → lis-apps-cattle-register → this API → 
   `ApiKeyAuthentication__Keys__N`, or it returns `401`. The spoke holds its key in `CATTLE_REGISTER_API_KEY`.
   `/health`, the OpenAPI document and Scalar are anonymous. The endpoints use the `ServiceToService`
   authorisation policy, so another scheme can be added to that policy later. Every `/submission` and `/data` request also
-  needs an `x-cdp-request-id` header (see [Correlation ID](#correlation-id)).
+  needs an `x-cdp-request-id` header (see [Correlation ID](#correlation-id)). Drafts belong to a user: every `/submission`
+  request, and a `/data` ear-tags request with `submission-id`, also needs the hub token in `x-lis-jwt-assertion`, or it
+  returns `401`. The token is decoded, not verified; the spoke has already verified it.
 - Downstream calls: `lis-api-cattle`, through the client in `src/Integrations/CattleApi`, for the animal lookup, the dam and
   sire lists, the unallocated eartags (`GET v1/holdings/{cph}/ear-tags?status=NEW`) and the transfer of submitted
   registrations (`POST v1/registrations`). This API does not send or check an AWS STS service token.
@@ -41,7 +43,7 @@ See [HUB-ARCHITECTURE.md](https://github.com/DEFRA/lis-dev/blob/main/HUB-ARCHITE
 
 ### Endpoints
 
-Paths under `/submission` and `/data` need the `x-api-key` and `x-cdp-request-id` headers.
+Paths under `/submission` and `/data` need the `x-api-key` and `x-cdp-request-id` headers. `/submission` paths, and ear-tags with `submission-id`, also need `x-lis-jwt-assertion`.
 
 | Method and path | Purpose |
 |---|---|
@@ -50,7 +52,7 @@ Paths under `/submission` and `/data` need the `x-api-key` and `x-cdp-request-id
 | `GET /scalar/v1` | Interactive Scalar API reference |
 | `/submission/{county}/{parish}/{holding}/...` | The BFF framework submission endpoints, from the [`Defra.Livestock.Sdk.Submissions`](https://github.com/DEFRA/lis-sdk-nuget-submissions#endpoints) package |
 | `GET /data/{county}/{parish}/{holding}/animals/{animalId}` | The animal on the holding whose eartag matches `animalId`, from the cattle API. `404` if the holding is unknown or no animal on it has that eartag |
-| `GET /data/{county}/{parish}/{holding}/ear-tags/unallocated?submission-id=` | Eartags issued to the holding that are not yet on an animal. With `submission-id`, tags its animals already use are left out. `400` if the submission is for another CPH, `404` if it is unknown. The tags are the ones the cattle API reports as `NEW`; an unknown holding has none |
+| `GET /data/{county}/{parish}/{holding}/ear-tags/unallocated?submission-id=` | Eartags issued to the holding that are not yet on an animal. With `submission-id`, tags its animals already use are left out. `400` if the submission is for another CPH, `401` without a readable `x-lis-jwt-assertion`, `404` if it is unknown or another user's. The tags are the ones the cattle API reports as `NEW`; an unknown holding has none |
 | `GET /data/{county}/{parish}/{holding}/ear-tags/dams` | Female animals on the holding, with breed and date of birth, from the cattle API |
 | `GET /data/{county}/{parish}/{holding}/ear-tags/sires` | Male animals on the holding, with breed and date of birth, from the cattle API. Sires from off the holding are not included |
 
