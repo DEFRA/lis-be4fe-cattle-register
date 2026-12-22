@@ -4,6 +4,7 @@
 
 namespace Defra.Livestock.Be4Fe.Api.Authentication;
 
+using Defra.Livestock.Sdk.Submissions.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
@@ -50,6 +51,33 @@ public static class AuthenticationExtensions
             new ProducesResponseTypeMetadata(StatusCodes.Status401Unauthorized, typeof(ProblemDetails), ["application/problem+json"])));
         return builder;
     }
+
+    /// <summary>
+    /// Answers 401 when the request has no readable hub token (<see cref="HubTokenUserKey.HeaderName"/>) to identify the
+    /// user, so the submission endpoints never run without one. The API key check runs before the filter.
+    /// </summary>
+    /// <typeparam name="TBuilder">The endpoint convention builder type.</typeparam>
+    /// <param name="builder">The endpoint or group builder.</param>
+    /// <returns>The supplied builder.</returns>
+    public static TBuilder RequireUserToken<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder
+    {
+        builder.AddEndpointFilter(async (context, next) =>
+            HubTokenUserKey.TryRead(context.HttpContext, out _)
+                ? await next(context)
+                : UserTokenRequired());
+        return builder;
+    }
+
+    /// <summary>
+    /// The 401 problem for a request without a readable hub token. It never echoes the token.
+    /// </summary>
+    /// <returns>The problem result.</returns>
+    public static IResult UserTokenRequired() => Results.Problem(
+        statusCode: StatusCodes.Status401Unauthorized,
+        title: "Unauthorized",
+        type: "https://httpstatuses.com/401",
+        detail: $"A readable {HubTokenUserKey.HeaderName} header with the user token is required.");
 
     /// <summary>
     /// Declares the API key security scheme and marks every operation that requires authorisation with it, so the

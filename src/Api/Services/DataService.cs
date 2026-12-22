@@ -25,12 +25,14 @@ public sealed partial class DataService(
     public async Task<UnallocatedEartagsResponse> GetUnallocatedEarTagsAsync(
         string cph,
         string? submissionId,
+        string? userKey,
         CancellationToken cancellationToken = default)
     {
         var normalisedCph = CphQueryParameter.Normalise(cph);
         var usedInSubmission = await GetEarTagsUsedInSubmissionAsync(
             normalisedCph,
             submissionId,
+            userKey,
             cancellationToken);
 
         var earTags = (await unallocatedEarTagSource.GetUnallocatedEarTagAsync(normalisedCph, cancellationToken))
@@ -100,15 +102,17 @@ public sealed partial class DataService(
         };
     }
 
-    private async Task<HashSet<string>> GetEarTagsUsedInSubmissionAsync(string cph, string? submissionId, CancellationToken cancellationToken)
+    private async Task<HashSet<string>> GetEarTagsUsedInSubmissionAsync(string cph, string? submissionId, string? userKey, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(submissionId))
         {
             return [];
         }
 
-        // The submissions SDK normalises the id and only finds the submission within the given CPH.
-        var submission = await submissionService.GetSubmissionAsync(cph, submissionId, cancellationToken);
+        ArgumentException.ThrowIfNullOrWhiteSpace(userKey);
+
+        // The submissions SDK normalises the id and only finds the submission within the given CPH and for the given user.
+        var submission = await submissionService.GetSubmissionAsync(cph, userKey, submissionId, cancellationToken);
 
         return submission.Animals.Select(animal => CompareKey(animal.AnimalId)).ToHashSet();
     }

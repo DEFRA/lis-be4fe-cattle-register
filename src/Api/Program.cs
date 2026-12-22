@@ -125,6 +125,7 @@ public class Program
 
         // BFF framework submissions, transferred to the cattle API's registrations endpoint.
         services.AddSubmissions();
+        services.AddHubTokenSubmissionUserKey();
         services.AddScoped<ISubmissionTransfer, SubmissionTransfer>();
 
         // Reference data for the UI, all from the cattle API: dams and sires from the cattle-on-holding search,
@@ -190,7 +191,7 @@ public class Program
         // Every /submission and /data endpoint requires AuthPolicies.ServiceToService and x-cdp-request-id; health and
         // OpenAPI stay anonymous and need no correlation header.
         app.UseHealthEndpoints();
-        app.MapSubmissionEndpoints().RequireServiceToServiceAuthorization();
+        app.MapSubmissionEndpoints().RequireServiceToServiceAuthorization().RequireUserToken();
         app.UseDataEndpoints();
 
         return app;
