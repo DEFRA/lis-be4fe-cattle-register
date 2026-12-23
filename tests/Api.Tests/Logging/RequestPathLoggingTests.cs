@@ -244,6 +244,12 @@ public class RequestPathLoggingTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<SubmissionResponse> GetDraftAsync(string cph, string userKey, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SubmissionResponse> ReplaceDraftAsync(string cph, string userKey, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task DeleteSubmissionAsync(
             string cph,
             string userKey,
