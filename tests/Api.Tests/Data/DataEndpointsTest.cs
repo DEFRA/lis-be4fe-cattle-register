@@ -466,6 +466,12 @@ public sealed class DataEndpointsTest : IAsyncDisposable
         public Task SubmitAsync(string cph, string userKey, string submissionId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<SubmissionResponse> GetDraftAsync(string cph, string userKey, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SubmissionResponse> ReplaceDraftAsync(string cph, string userKey, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task DeleteSubmissionAsync(string cph, string userKey, string submissionId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
